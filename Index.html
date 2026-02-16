@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spurs Pulse | Live Sentiment Voting 2026</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { 
+            font-family: 'Space Grotesk', sans-serif; 
+            background: #0b0e14; 
+            color: white; 
+        }
+        .title-font { font-family: 'Bebas Neue', sans-serif; }
+        .card { 
+            background: #1a1d23; 
+            border: 1px solid #2d3139;
+            transition: all 0.3s ease;
+        }
+        .card:hover {
+            border-color: #a855f7;
+            box-shadow: 0 0 20px rgba(168, 85, 247, 0.2);
+        }
+        .chart-container { 
+            position: relative; 
+            height: 300px; 
+            width: 100%; 
+        }
+        select option { 
+            background: #1a1d23; 
+            color: white; 
+        }
+        .vote-btn {
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .vote-btn:before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 0;
+            height: 0;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.2);
+            transform: translate(-50%, -50%);
+            transition: width 0.6s, height 0.6s;
+        }
+        .vote-btn:active:before {
+            width: 300px;
+            height: 300px;
+        }
+        .vote-btn.active {
+            transform: scale(0.95);
+        }
+        .vote-btn-fav:hover { 
+            background: rgba(168, 85, 247, 0.3); 
+            border-color: #a855f7;
+        }
+        .vote-btn-unfav:hover { 
+            background: rgba(239, 68, 68, 0.3);
+            border-color: #ef4444;
+        }
+        .pulse-animation {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .stat-badge {
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.15), rgba(168, 85, 247, 0.05));
+            backdrop-filter: blur(10px);
+        }
+        .user-badge {
+            background: linear-gradient(135deg, #a855f7, #7c3aed);
+            box-shadow: 0 4px 12px rgba(168, 85, 247, 0.3);
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <header class="p-6 border-b border-white/10 flex justify-between items-center bg-[#132257] sticky top-0 z-50 shadow-lg">
+        <div>
+            <h1 class="title-font text-4xl tracking-wider">SPURS PULSE</h1>
+            <p id="live-date" class="text-xs uppercase opacity-70 tracking-widest mt-1"></p>
+        </div>
+        <div class="flex gap-4 items-center">
+            <div id="auth-container"></div>
+            <select id="player-menu" onchange="showIndividual(this.value)" class="bg-white/10 text-sm px-4 py-2 rounded-lg border border-white/20 hover:border-purple-400 transition-colors">
+                <option value="">Full Squad Menu...</option>
+            </select>
+            <button onclick="renderDashboard()" class="text-sm bg-white text-[#132257] px-4 py-2 rounded-lg font-bold hover:bg-purple-400 hover:text-white transition-colors">Main Board</button>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto p-6">
+        <div id="loading-message" class="text-center py-12">
+            <div class="inline-block pulse-animation">
+                <svg class="w-12 h-12 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                </svg>
+            </div>
+            <p class="text-gray-400 mt-4">Loading sentiment data...</p>
+        </div>
+        <div id="dashboard-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-8" style="display: none;">
+        </div>
+    </main>
+
+    <script>
+        const START_DATE = new Date('2026-02-01');
+        const TODAY = new Date(); 
+        document.getElementById('live-date').innerText = `Live Voting Active | ${TODAY.toDateString()}`;
+
+        let currentUser = null;
+        let chartInstances = {};
+
+        const SQUAD = [
+            { id: 'vicario', name: 'G. Vicario', role: 'GK #1' },
+            { id: 'kinsky', name: 'A. Kinskỳ', role: 'GK #31' },
+            { id: 'romero', name: 'C. Romero', role: 'DEF #17 (C)' },
+            { id: 'vandeven', name: 'M. van de Ven', role: 'DEF #37' },
+            { id: 'porro', name: 'Pedro Porro', role: 'DEF #23' },
+            { id: 'udogie', name: 'D. Udogie', role: 'DEF #13' },
+            { id: 'dragusin', name: 'R. Drăgușin', role: 'DEF #3' },
+            { id: 'danso', name: 'K. Danso', role: 'DEF #4' },
+            { id: 'spence', name: 'D. Spence', role: 'DEF #24' },
+            { id: 'maddison', name: 'J. Maddison', role: 'MID #10' },
+            { id: 'kudus', name: 'M. Kudus', role: 'FW #20' },
+            { id: 'simons', name: 'X. Simons', role: 'MID #7' },
+            { id: 'palhinha', name: 'J. Palhinha', role: 'MID #6' },
+            { id: 'gray', name: 'A. Gray', role: 'MID #14' },
+            { id: 'bergvall', name: 'L. Bergvall', role: 'MID #15' },
+            { id: 'gallagher', name: 'C. Gallagher', role: 'MID #22' },
+            { id: 'bissouma', name: 'Y. Bissouma', role: 'MID #8' },
+            { id: 'sarr', name: 'P. Sarr', role: 'MID #29' },
+            { id: 'bentancur', name: 'R. Bentancur', role: 'MID #30' },
+            { id: 'kulusevski', name: 'D. Kulusevski', role: 'MID #21' },
+            { id: 'solanke', name: 'D. Solanke', role: 'FW #19' },
+            { id: 'richarlison', name: 'Richarlison', role: 'FW #9' },
+            { id: 'tel', name: 'M. Tel', role: 'FW #11' },
+            { id: 'kolomuani', name: 'Kolo Muani', role: 'FW #39' },
+            { id: 'odobert', name: 'W. Odobert', role: 'FW #28' }
+        ];
+
+        const LEADERS = [
+            { id: 'tudor', name: 'Igor Tudor', role: 'Head Coach' },
+            { id: 'vinai', name: 'Vinai Venkatesham', role: 'CEO' }
+        ];
+
+        const ALL_PEOPLE = [...LEADERS, ...SQUAD];
+
+        // Google Sign-In
+        function handleCredentialResponse(response) {
+            const payload = JSON.parse(atob(response.credential.split('.')[1]));
+            currentUser = {
+                id: payload.sub,
+                name: payload.name,
+                email: payload.email,
+                picture: payload.picture
+            };
+            renderAuthUI();
+            renderDashboard();
+        }
+
+        function initGoogleSignIn() {
+            google.accounts.id.initialize({
+                client_id: '288795942104-r8v72snkmt0b8emqlgfhhf87fnb1nsg2.apps.googleusercontent.com', // Demo client ID
+                callback: handleCredentialResponse
+            });
+        }
+
+        function renderAuthUI() {
+            const container = document.getElementById('auth-container');
+            if (currentUser) {
+                container.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <img src="${currentUser.picture}" class="w-10 h-10 rounded-full border-2 border-purple-400" alt="${currentUser.name}">
+                        <div class="text-left">
+                            <p class="text-sm font-bold">${currentUser.name.split(' ')[0]}</p>
+                            <button onclick="signOut()" class="text-xs text-purple-400 hover:text-purple-300">Sign Out</button>
+                        </div>
+                    </div>
+                `;
+            } else {
+                container.innerHTML = `
+                    <div id="google-signin-button"></div>
+                `;
+                google.accounts.id.renderButton(
+                    document.getElementById('google-signin-button'),
+                    { 
+                        theme: 'filled_black', 
+                        size: 'medium',
+                        text: 'signin_with',
+                        shape: 'rectangular'
+                    }
+                );
+            }
+        }
+
+        function signOut() {
+            currentUser = null;
+            renderAuthUI();
+            renderDashboard();
+        }
+
+        // Vote Storage & Retrieval
+        async function getUserVote(personId) {
+            if (!currentUser) return null;
+            try {
+                const result = await window.storage.get(`vote:${personId}:${currentUser.id}`, true);
+                return result ? result.value : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async function setUserVote(personId, voteType) {
+            if (!currentUser) return false;
+            try {
+                await window.storage.set(`vote:${personId}:${currentUser.id}`, voteType, true);
+                return true;
+            } catch (e) {
+                console.error('Failed to save vote:', e);
+                return false;
+            }
+        }
+
+        async function getAllVotes(personId) {
+            try {
+                const result = await window.storage.list(`vote:${personId}:`, true);
+                if (!result || !result.keys) return { fav: 0, unfav: 0 };
+                
+                let fav = 0, unfav = 0;
+                for (const key of result.keys) {
+                    try {
+                        const voteResult = await window.storage.get(key, true);
+                        if (voteResult?.value === 'fav') fav++;
+                        else if (voteResult?.value === 'unfav') unfav++;
+                    } catch (e) {
+                        // Skip if vote doesn't exist
+                    }
+                }
+                return { fav, unfav };
+            } catch (e) {
+                console.error('Failed to load votes:', e);
+                return { fav: 0, unfav: 0 };
+            }
+        }
+
+        async function vote(personId, voteType) {
+            if (!currentUser) {
+                alert('Please sign in with Google to vote!');
+                return;
+            }
+
+            const currentVote = await getUserVote(personId);
+            
+            // Toggle vote if clicking the same button
+            if (currentVote === voteType) {
+                try {
+                    await window.storage.delete(`vote:${personId}:${currentUser.id}`, true);
+                } catch (e) {
+                    console.error('Failed to remove vote:', e);
+                }
+            } else {
+                await setUserVote(personId, voteType);
+            }
+
+            // Refresh the display
+            const grid = document.getElementById('dashboard-grid');
+            if (grid.children.length === 1) {
+                // Individual view
+                showIndividual(personId);
+            } else {
+                // Dashboard view
+                renderDashboard();
+            }
+        }
+
+        // Calculate approval metrics
+        function calculateMetrics(fav, unfav) {
+            const total = fav + unfav;
+            if (total === 0) return { approval: 50, netApproval: 0, total: 0 };
+            
+            const approval = Math.round((fav / total) * 100);
+            const netApproval = fav - unfav;
+            return { approval, netApproval, total };
+        }
+
+        // Generate historical data (simulated for chart continuity)
+        function generateHistoricalData(personId, currentFav, currentUnfav) {
+            const history = { fav: [], unfav: [], labels: [] };
+            let current = new Date(START_DATE);
+            
+            // Use current data as the latest point
+            const metrics = calculateMetrics(currentFav, currentUnfav);
+            const targetApproval = metrics.approval;
+            
+            // Generate simulated history leading to current state
+            let seed = personId.split('').reduce((a, b) => a + b.charCodeAt(0), 0) % 30 + 35;
+            
+            while (current <= TODAY) {
+                history.labels.push(new Date(current));
+                
+                // Gradually converge toward current approval
+                const daysFromNow = Math.floor((TODAY - current) / (1000 * 60 * 60 * 24));
+                const convergenceFactor = Math.max(0, Math.min(1, 1 - (daysFromNow / 14)));
+                seed = seed * (1 - convergenceFactor) + targetApproval * convergenceFactor;
+                seed += (Math.random() - 0.5) * 3;
+                
+                const favValue = Math.max(10, Math.min(90, seed));
+                history.fav.push({ x: new Date(current), y: favValue });
+                history.unfav.push({ x: new Date(current), y: 100 - favValue });
+                current.setDate(current.getDate() + 1);
+            }
+            return history;
+        }
+
+        // Initialize Menu
+        const menu = document.getElementById('player-menu');
+        SQUAD.sort((a,b) => a.name.localeCompare(b.name)).forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = p.name;
+            menu.appendChild(opt);
+        });
+
+        function renderChart(canvasId, history) {
+            // Destroy existing chart if it exists
+            if (chartInstances[canvasId]) {
+                chartInstances[canvasId].destroy();
+            }
+
+            chartInstances[canvasId] = new Chart(document.getElementById(canvasId), {
+                type: 'line',
+                data: {
+                    datasets: [
+                        { 
+                            label: 'Favourable', 
+                            data: history.fav, 
+                            borderColor: '#a855f7', 
+                            backgroundColor: 'rgba(168, 85, 247, 0.1)', 
+                            fill: true, 
+                            tension: 0.4, 
+                            pointRadius: 1,
+                            pointHoverRadius: 5,
+                            borderWidth: 2
+                        },
+                        { 
+                            label: 'Unfavourable', 
+                            data: history.unfav, 
+                            borderColor: '#ef4444', 
+                            backgroundColor: 'rgba(239, 68, 68, 0.1)', 
+                            fill: true, 
+                            tension: 0.4, 
+                            pointRadius: 1,
+                            pointHoverRadius: 5,
+                            borderWidth: 2
+                        }
+                    ]
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 750,
+                        easing: 'easeInOutQuart'
+                    },
+                    plugins: { 
+                        legend: { 
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                color: '#9ca3af',
+                                font: { size: 11 },
+                                usePointStyle: true,
+                                padding: 15
+                            }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(26, 29, 35, 0.95)',
+                            titleColor: '#fff',
+                            bodyColor: '#9ca3af',
+                            borderColor: '#2d3139',
+                            borderWidth: 1,
+                            padding: 12,
+                            displayColors: true
+                        }
+                    },
+                    scales: {
+                        x: { 
+                            type: 'time', 
+                            time: { unit: 'day', displayFormats: { day: 'MMM d' } }, 
+                            grid: { display: false }, 
+                            ticks: { color: '#6b7280', font: { size: 10 } }
+                        },
+                        y: { 
+                            min: 0, 
+                            max: 100, 
+                            grid: { color: '#2d3139' }, 
+                            ticks: { 
+                                color: '#6b7280',
+                                callback: function(value) {
+                                    return value + '%';
+                                }
+                            }
+                        }
+                    },
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    }
+                }
+            });
+        }
+
+        async function createCardHtml(item, label = "") {
+            const votes = await getAllVotes(item.id);
+            const metrics = calculateMetrics(votes.fav, votes.unfav);
+            const userVote = await getUserVote(item.id);
+            
+            const netSign = metrics.netApproval >= 0 ? '+' : '';
+            const netColor = metrics.netApproval > 0 ? 'text-green-400' : metrics.netApproval < 0 ? 'text-red-400' : 'text-gray-400';
+            
+            return `
+                <div class="card p-6 rounded-2xl">
+                    <div class="flex justify-between items-start mb-4">
+                        <div>
+                            <p class="text-xs uppercase text-purple-400 font-bold tracking-wider">${label || item.role}</p>
+                            <h2 class="text-2xl font-bold mt-1">${item.name}</h2>
+                        </div>
+                        <div class="text-right space-y-2">
+                            <div class="stat-badge px-3 py-1 rounded-full">
+                                <span class="font-bold text-purple-300">${metrics.approval}%</span>
+                                <span class="text-xs text-gray-400 ml-1">Approval</span>
+                            </div>
+                            <div class="stat-badge px-3 py-1 rounded-full">
+                                <span class="font-bold ${netColor}">${netSign}${metrics.netApproval}</span>
+                                <span class="text-xs text-gray-400 ml-1">Net</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    ${currentUser ? `
+                        <div class="flex gap-3 mb-4">
+                            <button 
+                                onclick="vote('${item.id}', 'fav')" 
+                                class="vote-btn vote-btn-fav flex-1 py-3 px-4 rounded-lg border-2 transition-all ${userVote === 'fav' ? 'bg-purple-500/30 border-purple-500' : 'border-white/10 hover:border-purple-400'}"
+                            >
+                                <div class="flex items-center justify-center gap-2">
+                                    <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                        <path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z" />
+                                    </svg>
+                                    <span class="font-semibold">${votes.fav}</span>
+                                </div>
+                            </button>
+                            <button 
+                                onclick="vote('${item.id}', 'unfav')" 
+                                class="vote-btn vote-btn-unfav flex-1 py-3 px-4 rounded-lg border-2 transition-all ${userVote === 'unfav' ? 'bg-red-500/30 border-red-500' : 'border-white/10 hover:border-red-400'}"
+                            >
+                                <div class="flex items-center justify-center gap-2">
+                                    <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                        <path d="M18 9.5a1.5 1.5 0 11-3 0v-6a1.5 1.5 0 013 0v6zM14 9.667v-5.43a2 2 0 00-1.105-1.79l-.05-.025A4 4 0 0011.055 2H5.64a2 2 0 00-1.962 1.608l-1.2 6A2 2 0 004.44 12H8v4a2 2 0 002 2 1 1 0 001-1v-.667a4 4 0 01.8-2.4l1.4-1.866a4 4 0 00.8-2.4z" />
+                                    </svg>
+                                    <span class="font-semibold">${votes.unfav}</span>
+                                </div>
+                            </button>
+                        </div>
+                    ` : `
+                        <div class="mb-4 p-3 bg-white/5 rounded-lg border border-white/10 text-center">
+                            <p class="text-sm text-gray-400">
+                                <svg class="w-5 h-5 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                                </svg>
+                                Sign in to vote
+                            </p>
+                            <p class="text-xs text-gray-500 mt-1">${votes.fav + votes.unfav} votes cast</p>
+                        </div>
+                    `}
+                    
+                    <div class="chart-container">
+                        <canvas id="chart-${item.id}"></canvas>
+                    </div>
+                </div>
+            `;
+        }
+
+        async function renderDashboard() {
+            const grid = document.getElementById('dashboard-grid');
+            const loading = document.getElementById('loading-message');
+            
+            loading.style.display = 'block';
+            grid.style.display = 'none';
+            
+            try {
+                // Calculate all metrics
+                const allMetrics = await Promise.all(
+                    ALL_PEOPLE.map(async p => ({
+                        ...p,
+                        votes: await getAllVotes(p.id),
+                        metrics: calculateMetrics(
+                            (await getAllVotes(p.id)).fav,
+                            (await getAllVotes(p.id)).unfav
+                        )
+                    }))
+                );
+
+                // Find highest and lowest
+                const squadMetrics = allMetrics.filter(p => SQUAD.find(s => s.id === p.id));
+                const sorted = squadMetrics.sort((a, b) => b.metrics.approval - a.metrics.approval);
+                const highest = sorted[0];
+                const lowest = sorted[sorted.length - 1];
+
+                const tudor = allMetrics.find(p => p.id === 'tudor');
+                const vinai = allMetrics.find(p => p.id === 'vinai');
+
+                // Generate HTML
+                const htmlParts = await Promise.all([
+                    createCardHtml(tudor),
+                    createCardHtml(vinai),
+                    createCardHtml(highest, "Fan Favourite"),
+                    createCardHtml(lowest, "Under Pressure")
+                ]);
+
+                grid.innerHTML = htmlParts.join('');
+                
+                // Render charts
+                [tudor, vinai, highest, lowest].forEach(item => {
+                    const history = generateHistoricalData(item.id, item.votes.fav, item.votes.unfav);
+                    renderChart(`chart-${item.id}`, history);
+                });
+
+                loading.style.display = 'none';
+                grid.style.display = 'grid';
+            } catch (e) {
+                console.error('Dashboard render error:', e);
+                loading.innerHTML = '<p class="text-red-400">Error loading dashboard. Please refresh.</p>';
+            }
+        }
+
+        async function showIndividual(id) {
+            if (!id) return;
+            
+            const grid = document.getElementById('dashboard-grid');
+            const loading = document.getElementById('loading-message');
+            
+            loading.style.display = 'block';
+            grid.style.display = 'none';
+
+            try {
+                const item = ALL_PEOPLE.find(p => p.id === id);
+                const votes = await getAllVotes(id);
+                
+                grid.innerHTML = await createCardHtml(item);
+                
+                const history = generateHistoricalData(id, votes.fav, votes.unfav);
+                renderChart(`chart-${id}`, history);
+
+                loading.style.display = 'none';
+                grid.style.display = 'grid';
+            } catch (e) {
+                console.error('Individual render error:', e);
+                loading.innerHTML = '<p class="text-red-400">Error loading player data. Please try again.</p>';
+            }
+        }
+
+        // Initialize
+        window.onload = async () => {
+            try {
+                await initGoogleSignIn();
+                renderAuthUI();
+                await renderDashboard();
+            } catch (e) {
+                console.error('Initialization error:', e);
+                document.getElementById('loading-message').innerHTML = '<p class="text-red-400">Failed to initialize. Please refresh.</p>';
+            }
+        };
+    </script>
+</body>
+</html>
